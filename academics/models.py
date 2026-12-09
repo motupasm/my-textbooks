@@ -1,5 +1,6 @@
 from django.db import models
 from people.models import Student
+from django.core.exceptions import ValidationError
 
 
 class AcademicYear(models.Model):
@@ -104,3 +105,15 @@ class Enrollment(models.Model):
             f"{self.academic_year.year} - "
             f"{self.school_class}"
         )
+        
+    def clean(self):
+        super().clean()
+        
+        if self.academic_year_id and  self.school_class_id:
+            if self.academic_year_id != self.school_class.academic_year_id:
+                raise ValidationError({
+                    "school_class":(
+                        "The selected class does not belong "
+                        "to the selected academic year."
+                    )
+                })
