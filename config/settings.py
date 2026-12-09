@@ -46,7 +46,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
 
     # Local applications
-    "accounts","people" , "academics"
+    "accounts","people" , "academics" , "catalog"
 ]
 
 MIDDLEWARE = [
