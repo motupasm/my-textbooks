@@ -8,8 +8,8 @@ from people.models import Student
 from academics.models import AcademicYear, Grade, SchoolClass, Enrollment
 from catalog.models import Subject, BookCopy
 from catalog.services import create_book, create_book_copy
-from circulation.models import Borrowing, ConditionAssessment
-from circulation.services import issue_textbook
+from circulation.models import Borrowing, ConditionAssessment,ReturnEvent
+from circulation.services import issue_textbook, return_textbook
 
 User = get_user_model()
 
@@ -209,3 +209,108 @@ class IssueTextbookTests(TestCase):
             )
 
         self.assertEqual(Borrowing.objects.count(), 0)
+        
+    def create_active_borrowing(self):
+        return issue_textbook(
+            enrollment=self.enrollment,
+            book_copy=self.book_copy,
+            issued_by=self.staff,
+            due_date=self.due_date,
+            condition=ConditionAssessment.Condition.GOOD
+        )
+        
+    def test_successful_textbook_return(self):
+        borrowing = self.create_active_borrowing()
+
+        return_event = return_textbook(
+            book_copy=self.book_copy,
+            received_by=self.staff,
+            condition=ConditionAssessment.Condition.GOOD
+        )
+
+        borrowing.refresh_from_db()
+        self.book_copy.refresh_from_db()
+
+        self.assertIsNotNone(borrowing.closed_at)
+
+        self.assertEqual(
+            self.book_copy.status,
+            BookCopy.Status.AVAILABLE
+        )
+
+        self.assertTrue(
+            ConditionAssessment.objects.filter(
+                borrowing=borrowing,
+                stage=ConditionAssessment.Stage.RETURN,
+                condition=ConditionAssessment.Condition.GOOD
+            ).exists()
+        )
+
+        self.assertEqual(return_event.borrowing, borrowing)
+        
+    def test_damaged_textbook_returned_as_damaged(self):
+        borrowing = self.create_active_borrowing()
+
+        return_textbook(
+            book_copy=self.book_copy,
+            received_by=self.staff,
+            condition=ConditionAssessment.Condition.DAMAGED,
+            notes="Cover torn and pages damaged."
+        )
+
+        borrowing.refresh_from_db()
+        self.book_copy.refresh_from_db()
+
+        self.assertIsNotNone(borrowing.closed_at)
+
+        self.assertEqual(
+            self.book_copy.status,
+            BookCopy.Status.DAMAGED
+        )
+
+        self.assertTrue(
+            ConditionAssessment.objects.filter(
+                borrowing=borrowing,
+                stage=ConditionAssessment.Stage.RETURN,
+                condition=ConditionAssessment.Condition.DAMAGED
+            ).exists()
+        )
+    def test_textbook_cannot_be_returned_twice(self):
+        self.create_active_borrowing()
+
+        return_textbook(
+            book_copy=self.book_copy,
+            received_by=self.staff,
+            condition=ConditionAssessment.Condition.GOOD
+        )
+
+        with self.assertRaises(ValidationError):
+            return_textbook(
+                book_copy=self.book_copy,
+                received_by=self.staff,
+                condition=ConditionAssessment.Condition.GOOD
+            )
+
+        self.assertEqual(ReturnEvent.objects.count(), 1)
+    
+    def test_invalid_return_condition_is_rejected(self):
+        borrowing = self.create_active_borrowing()
+
+        with self.assertRaises(ValidationError):
+            return_textbook(
+                book_copy=self.book_copy,
+                received_by=self.staff,
+                condition="BROKEN"
+            )
+
+        borrowing.refresh_from_db()
+        self.book_copy.refresh_from_db()
+
+        self.assertIsNone(borrowing.closed_at)
+
+        self.assertEqual(
+            self.book_copy.status,
+            BookCopy.Status.BORROWED
+        )
+
+        self.assertEqual(ReturnEvent.objects.count(), 0)

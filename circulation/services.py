@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 
 from academics.models import Enrollment
 from catalog.models import BookCopy
-from circulation.models import Borrowing, ConditionAssessment
+from circulation.models import Borrowing, ConditionAssessment,ReturnEvent
 
 @transaction.atomic
 def issue_textbook(*,enrollment,book_copy,issued_by,due_date,condition,notes=""):
@@ -52,3 +52,54 @@ def issue_textbook(*,enrollment,book_copy,issued_by,due_date,condition,notes="")
     locked_copy.save(update_fields=["status", "updated_at"])
     return borrowing
     
+@transaction.atomic
+def return_textbook(*,book_copy,received_by,condition,notes=""):
+    locked_copy = (
+        BookCopy.objects.select_for_update().get(pk=book_copy.pk)
+    )
+    
+    borrowing = (
+        Borrowing.objects.select_for_update().filter(
+            book_copy=locked_copy,closed_at__isnull=True
+        ).first()
+    )
+    
+    if borrowing is None:
+        raise ValidationError(
+            "This textbook copy has no active borrowing."
+        )
+        
+    valid_conditions = ConditionAssessment.Condition.values
+    
+    if condition not in valid_conditions:
+        raise ValidationError(
+            "Invalid textbook condition."
+        )
+        
+    if condition in [
+        ConditionAssessment.Condition.DAMAGED,
+        ConditionAssessment.Condition.UNUSABLE
+    ]:
+        new_status = BookCopy.Status.DAMAGED
+    else:
+        new_status = BookCopy.Status.AVAILABLE
+        
+    return_event = ReturnEvent.objects.create(
+        borrowing=borrowing,
+        received_by = received_by,
+        notes=notes
+    )
+    ConditionAssessment.objects.create(
+        borrowing=borrowing,
+        assessed_by = received_by,
+        stage = ConditionAssessment.Stage.RETURN,
+        condition=condition,
+        notes=notes
+    )
+    
+    borrowing.closed_at = timezone.now()
+    borrowing.save(update_fields=["closed_at"])
+            
+    locked_copy.status = new_status
+    locked_copy.save(update_fields=["status" , "updated_at"])
+    return return_event
