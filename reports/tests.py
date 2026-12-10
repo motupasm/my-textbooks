@@ -1,0 +1,146 @@
+
+from datetime import timedelta
+
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from people.models import Student
+from academics.models import AcademicYear, Grade, SchoolClass, Enrollment
+from catalog.models import Subject
+from catalog.services import create_book, create_book_copy
+from circulation.services import issue_textbook, return_textbook
+
+
+User = get_user_model()
+
+
+class OverdueReportTests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+
+        self.staff = User.objects.create_user(
+            username="staff1",
+            password="testpassword123",
+            is_staff=True
+        )
+
+        self.student = Student.objects.create(
+            first_name="John",
+            surname="Doe"
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year=2027,
+            start_date=timezone.localdate().replace(month=1, day=1),
+            end_date=timezone.localdate().replace(month=12, day=31),
+            is_active=True
+        )
+
+        self.grade = Grade.objects.create(
+            name="Grade 10",
+            level=10
+        )
+
+        self.school_class = SchoolClass.objects.create(
+            name="10A",
+            grade=self.grade,
+            academic_year=self.academic_year
+        )
+
+        self.enrollment = Enrollment.objects.create(
+            student=self.student,
+            academic_year=self.academic_year,
+            school_class=self.school_class,
+            status=Enrollment.Status.ACTIVE
+        )
+
+        self.subject = Subject.objects.create(
+            name="Mathematics",
+            code="MTH"
+        )
+
+        self.book = create_book(
+            title="Mathematics Grade 10",
+            subject=self.subject,
+            grade=self.grade
+        )
+
+    
+    def create_issued_copy(self, due_date):
+        copy = create_book_copy(book=self.book)
+
+        borrowing = issue_textbook(
+            enrollment=self.enrollment,
+            book_copy=copy,
+            issued_by=self.staff,
+            due_date=timezone.localdate() + timedelta(days=14),
+            condition="GOOD"
+        )
+
+        borrowing.due_date = due_date
+        borrowing.save(update_fields=["due_date"])
+
+        return copy, borrowing
+
+
+    def test_overdue_borrowing_appears_in_report(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.create_issued_copy(yesterday)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/overdue/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["days_overdue"], 1)
+        self.assertEqual(
+            response.data[0]["learner_reference"],
+            self.student.learner_reference
+        )
+
+    def test_due_today_does_not_appear(self):
+        self.create_issued_copy(timezone.localdate())
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/overdue/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+
+    def test_returned_overdue_borrowing_does_not_appear(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        copy, borrowing = self.create_issued_copy(yesterday)
+
+        return_textbook(
+            book_copy=copy,
+            received_by=self.staff,
+            condition="GOOD"
+        )
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/overdue/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+
+    def test_future_due_borrowing_does_not_appear(self):
+        future_date = timezone.localdate() + timedelta(days=7)
+        self.create_issued_copy(future_date)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/overdue/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+
+    def test_unauthenticated_user_cannot_access_report(self):
+        response = self.client.get("/api/reports/overdue/")
+
+        self.assertEqual(response.status_code, 401)

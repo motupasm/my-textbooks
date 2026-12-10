@@ -1,0 +1,52 @@
+
+from rest_framework import serializers
+
+from circulation.models import Borrowing
+from django.utils import timezone
+
+
+class OverdueBorrowingSerializer(serializers.ModelSerializer):
+    learner_reference = serializers.CharField(
+        source="enrollment.student.learner_reference",
+        read_only=True,
+    )
+
+    learner_name = serializers.SerializerMethodField()
+
+    school_class = serializers.CharField(
+        source="enrollment.school_class",
+        read_only=True,
+    )
+
+    book_title = serializers.CharField(
+        source="book_copy.book.title",
+        read_only=True,
+    )
+
+    copy_code = serializers.CharField(
+        source="book_copy.copy_code",
+        read_only=True,
+    )
+
+    days_overdue = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Borrowing
+        fields = [
+            "id",
+            "learner_reference",
+            "learner_name",
+            "school_class",
+            "book_title",
+            "copy_code",
+            "issued_at",
+            "due_date",
+            "days_overdue",
+        ]
+
+    def get_learner_name(self, obj):
+        student = obj.enrollment.student
+        return f"{student.first_name} {student.surname}"
+
+    def get_days_overdue(self, obj):
+        return (timezone.localdate() - obj.due_date).days
