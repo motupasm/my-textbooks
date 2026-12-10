@@ -1,9 +1,26 @@
+
 from django.contrib import admin
+
 from .models import Borrowing, ReturnEvent, ConditionAssessment
 
 
+class ReadOnlyAdmin(admin.ModelAdmin):
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_active and request.user.is_staff
+
+
 @admin.register(Borrowing)
-class BorrowingAdmin(admin.ModelAdmin):
+class BorrowingAdmin(ReadOnlyAdmin):
     list_display = (
         "book_copy",
         "enrollment",
@@ -15,6 +32,7 @@ class BorrowingAdmin(admin.ModelAdmin):
     )
 
     list_filter = ("issued_at", "due_date")
+
     search_fields = (
         "book_copy__copy_code",
         "enrollment__student__learner_reference",
@@ -26,7 +44,7 @@ class BorrowingAdmin(admin.ModelAdmin):
 
 
 @admin.register(ReturnEvent)
-class ReturnEventAdmin(admin.ModelAdmin):
+class ReturnEventAdmin(ReadOnlyAdmin):
     list_display = (
         "borrowing",
         "received_by",
@@ -42,7 +60,7 @@ class ReturnEventAdmin(admin.ModelAdmin):
 
 
 @admin.register(ConditionAssessment)
-class ConditionAssessmentAdmin(admin.ModelAdmin):
+class ConditionAssessmentAdmin(ReadOnlyAdmin):
     list_display = (
         "borrowing",
         "stage",
@@ -52,6 +70,7 @@ class ConditionAssessmentAdmin(admin.ModelAdmin):
     )
 
     list_filter = ("stage", "condition")
+
     search_fields = (
         "borrowing__book_copy__copy_code",
         "borrowing__enrollment__student__learner_reference",

@@ -6,6 +6,8 @@ from academics.models import Enrollment
 from catalog.models import BookCopy
 from circulation.models import Borrowing, ConditionAssessment,ReturnEvent
 
+from audit.models import AuditLog
+
 @transaction.atomic
 def issue_textbook(*,enrollment,book_copy,issued_by,due_date,condition,notes=""):
     locked_enrollment = (Enrollment.objects.select_for_update().select_related("student").get(pk = enrollment.pk))
@@ -50,6 +52,20 @@ def issue_textbook(*,enrollment,book_copy,issued_by,due_date,condition,notes="")
     )
     locked_copy.status = BookCopy.Status.BORROWED
     locked_copy.save(update_fields=["status", "updated_at"])
+    
+    AuditLog.objects.create(
+        actor=issued_by,
+        action=AuditLog.Action.TEXTBOOK_ISSUED,
+        description="A textbook copy was issued to a learner.",
+        entity_type="Borrowing",
+        entity_id=str(borrowing.pk),
+        metadata={
+            "copy_code": locked_copy.copy_code,
+            "condition": condition,
+            "due_date": due_date.isoformat(),
+        }
+    )
+    
     return borrowing
     
 @transaction.atomic
@@ -102,4 +118,18 @@ def return_textbook(*,book_copy,received_by,condition,notes=""):
             
     locked_copy.status = new_status
     locked_copy.save(update_fields=["status" , "updated_at"])
+    
+    AuditLog.objects.create(
+        actor=received_by,
+        action=AuditLog.Action.TEXTBOOK_RETURNED,
+        description="A textbook copy was returned by a learner.",
+        entity_type="Borrowing",
+        entity_id=str(borrowing.pk),
+        metadata={
+            "copy_code": locked_copy.copy_code,
+            "condition": condition,
+            "new_copy_status": new_status,
+        }
+    )
+    
     return return_event

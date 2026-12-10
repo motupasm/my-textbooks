@@ -57,6 +57,17 @@ class BookAdmin(admin.ModelAdmin):
         obj.book_code = created_book.book_code
         obj._state.adding = False
         obj._state.db = created_book._state.db
+        
+    def get_readonly_fields(self, request, obj=None):
+        if obj is None:
+            return ("book_number", "book_code")
+
+        return (
+            "book_number",
+            "book_code",
+            "subject",
+            "grade",
+        )
 
 
 
@@ -130,3 +141,5 @@ class BookCopyAdmin(admin.ModelAdmin):
         obj.copy_code = created_copy.copy_code
         obj._state.adding = False
         obj._state.db = created_copy._state.db
+    def has_delete_permission(self, request, obj=None):
+        return False

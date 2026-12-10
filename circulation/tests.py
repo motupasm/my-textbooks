@@ -10,6 +10,7 @@ from catalog.models import Subject, BookCopy
 from catalog.services import create_book, create_book_copy
 from circulation.models import Borrowing, ConditionAssessment,ReturnEvent
 from circulation.services import issue_textbook, return_textbook
+from audit.models import AuditLog
 
 User = get_user_model()
 
@@ -314,3 +315,66 @@ class IssueTextbookTests(TestCase):
         )
 
         self.assertEqual(ReturnEvent.objects.count(), 0)
+    
+    def test_issuing_textbook_creates_audit_log(self):
+        borrowing = self.create_active_borrowing()
+
+        audit = AuditLog.objects.get(
+            action=AuditLog.Action.TEXTBOOK_ISSUED
+        )
+
+        self.assertEqual(audit.actor, self.staff)
+        self.assertEqual(audit.entity_type, "Borrowing")
+        self.assertEqual(audit.entity_id, str(borrowing.pk))
+        self.assertEqual(
+            audit.metadata["copy_code"],
+            self.book_copy.copy_code
+        )
+        self.assertEqual(AuditLog.objects.count(), 1)
+    
+    def test_returning_textbook_creates_audit_log(self):
+            borrowing = self.create_active_borrowing()
+    
+            return_textbook(
+                book_copy=self.book_copy,
+                received_by=self.staff,
+                condition=ConditionAssessment.Condition.GOOD
+            )
+    
+            audit = AuditLog.objects.get(
+                action=AuditLog.Action.TEXTBOOK_RETURNED
+            )
+    
+            self.assertEqual(audit.actor, self.staff)
+            self.assertEqual(audit.entity_type, "Borrowing")
+            self.assertEqual(audit.entity_id, str(borrowing.pk))
+            self.assertEqual(
+                audit.metadata["copy_code"],
+                self.book_copy.copy_code
+            )
+            self.assertEqual(AuditLog.objects.count(), 2)
+    
+    def test_failed_issue_does_not_create_audit_log(self):
+        self.book_copy.status = BookCopy.Status.DAMAGED
+        self.book_copy.save()
+
+        with self.assertRaises(ValidationError):
+            issue_textbook(
+                enrollment=self.enrollment,
+                book_copy=self.book_copy,
+                issued_by=self.staff,
+                due_date=self.due_date,
+                condition=ConditionAssessment.Condition.GOOD
+            )
+
+        self.assertEqual(AuditLog.objects.count(), 0)
+        
+    def test_failed_return_does_not_create_audit_log(self):
+        with self.assertRaises(ValidationError):
+            return_textbook(
+                book_copy=self.book_copy,
+                received_by=self.staff,
+                condition=ConditionAssessment.Condition.GOOD
+            )
+
+        self.assertEqual(AuditLog.objects.count(), 0)
