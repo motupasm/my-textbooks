@@ -144,3 +144,50 @@ class OverdueReportTests(TestCase):
         response = self.client.get("/api/reports/overdue/")
 
         self.assertEqual(response.status_code, 401)
+        
+    
+    def test_outstanding_report_includes_not_overdue_borrowing(self):
+        future_date = timezone.localdate() + timedelta(days=7)
+        self.create_issued_copy(future_date)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/outstanding/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertFalse(response.data[0]["is_overdue"])
+
+
+    def test_outstanding_report_includes_overdue_borrowing(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.create_issued_copy(yesterday)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/outstanding/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertTrue(response.data[0]["is_overdue"])
+
+
+    def test_outstanding_report_excludes_returned_borrowing(self):
+        future_date = timezone.localdate() + timedelta(days=7)
+        copy, borrowing = self.create_issued_copy(future_date)
+
+        from circulation.services import return_textbook
+
+        return_textbook(
+            book_copy=copy,
+            received_by=self.staff,
+            condition="GOOD"
+        )
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/outstanding/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+

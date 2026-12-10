@@ -50,3 +50,48 @@ class OverdueBorrowingSerializer(serializers.ModelSerializer):
 
     def get_days_overdue(self, obj):
         return (timezone.localdate() - obj.due_date).days
+
+
+
+class OutstandingBorrowingSerializer(serializers.ModelSerializer):
+    learner_reference = serializers.CharField(
+        source="enrollment.student.learner_reference",
+        read_only=True,
+    )
+
+    learner_name = serializers.SerializerMethodField()
+
+    school_class = serializers.CharField(
+        source="enrollment.school_class",
+        read_only=True,
+    )
+
+    book_title = serializers.CharField(
+        source="book_copy.book.title",
+        read_only=True,
+    )
+
+    copy_code = serializers.CharField(
+        source="book_copy.copy_code",
+        read_only=True,
+    )
+
+    is_overdue = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Borrowing
+        fields = [
+            "id",
+            "learner_reference",
+            "learner_name",
+            "school_class",
+            "book_title",
+            "copy_code",
+            "issued_at",
+            "due_date",
+            "is_overdue",
+        ]
+
+    def get_learner_name(self, obj):
+        student = obj.enrollment.student
+        return f"{student.first_name} {student.surname}"
