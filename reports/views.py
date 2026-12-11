@@ -16,6 +16,7 @@ from reports.services import (
     get_inventory_summary,
     get_circulation_summary,
 )
+from drf_spectacular.utils import extend_schema
 
 
 class BorrowingReportFilterMixin:
@@ -58,6 +59,9 @@ class OutstandingBorrowingListView(BorrowingReportFilterMixin,ListAPIView):
 
 class InventorySummaryView(APIView):
 
+    @extend_schema(
+    responses=InventorySummarySerializer,
+)
     def get(self, request):
         data = get_inventory_summary()
         serializer = InventorySummarySerializer(data)
@@ -65,6 +69,10 @@ class InventorySummaryView(APIView):
 
 class CirculationSummaryView(APIView):
 
+    @extend_schema(
+    parameters=[CirculationSummaryQuerySerializer],
+    responses=CirculationSummarySerializer,
+)
     def get(self, request):
         params = CirculationSummaryQuerySerializer(
             data=request.query_params

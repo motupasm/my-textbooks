@@ -44,11 +44,11 @@ class OverdueBorrowingSerializer(serializers.ModelSerializer):
             "days_overdue",
         ]
 
-    def get_learner_name(self, obj):
+    def get_learner_name(self, obj) -> str:
         student = obj.enrollment.student
         return f"{student.first_name} {student.surname}"
 
-    def get_days_overdue(self, obj):
+    def get_days_overdue(self, obj) -> int:
         return (timezone.localdate() - obj.due_date).days
 
 
@@ -92,7 +92,7 @@ class OutstandingBorrowingSerializer(serializers.ModelSerializer):
             "is_overdue",
         ]
 
-    def get_learner_name(self, obj):
+    def get_learner_name(self, obj) -> str:
         student = obj.enrollment.student
         return f"{student.first_name} {student.surname}"
 

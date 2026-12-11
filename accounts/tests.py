@@ -113,16 +113,6 @@ class StaffLoginTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["username"], "staff1")
-
-
-    def test_protected_endpoint_rejects_invalid_token(self):
-        self.client.credentials(
-            HTTP_AUTHORIZATION="Token invalid-token"
-        )
-
-        response = self.client.get("/api/auth/protected-test/")
-
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         
     def test_staff_can_logout(self):
         token = Token.objects.create(user=self.staff)

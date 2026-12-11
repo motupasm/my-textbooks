@@ -11,6 +11,10 @@ from catalog.services import create_book, create_book_copy
 from circulation.models import Borrowing, ConditionAssessment,ReturnEvent
 from circulation.services import issue_textbook, return_textbook
 from audit.models import AuditLog
+from rest_framework.test import APITestCase
+from rest_framework import status
+
+from rest_framework.test import APIClient
 
 User = get_user_model()
 
@@ -378,3 +382,387 @@ class IssueTextbookTests(TestCase):
             )
 
         self.assertEqual(AuditLog.objects.count(), 0)
+       
+    def test_api_successful_textbook_issue(self):
+            client = APIClient()
+            client.force_authenticate(user=self.staff)
+            response = client.post(
+                "/api/circulation/issue/",
+                {
+                    "enrollment": self.enrollment.pk,
+                    "book_copy": str(self.book_copy.pk),
+                    "due_date": self.due_date.isoformat(),
+                    "condition": "GOOD",
+                    "notes": "Issued in good condition."
+                },
+                format="json"
+            )
+    
+            self.assertEqual(response.status_code, 201)
+            self.assertIn("borrowing_id", response.data)
+    
+            self.book_copy.refresh_from_db()
+            self.assertEqual(
+                self.book_copy.status,
+                BookCopy.Status.BORROWED
+            )    
+
+    def test_api_successful_textbook_return(self):
+        self.create_active_borrowing()
+
+        client = APIClient()
+        client.force_authenticate(user=self.staff)
+
+        response = client.post(
+            "/api/circulation/return/",
+            {
+                "book_copy": str(self.book_copy.pk),
+                "condition": "GOOD",
+                "notes": "Returned in good condition."
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.book_copy.refresh_from_db()
+        self.assertEqual(
+            self.book_copy.status,
+            BookCopy.Status.AVAILABLE
+        )
+
+    def test_api_issue_requires_authentication(self):
+        client = APIClient()
+
+        response = client.post(
+            "/api/circulation/issue/",
+            {},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_api_return_requires_authentication(self):
+        self.create_active_borrowing()
+
+        client = APIClient()
+
+        response = client.post(
+            "/api/circulation/return/",
+            {
+                "book_copy": str(self.book_copy.pk),
+                "condition": "GOOD"
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_api_issue_rejects_invalid_condition(self):
+        client = APIClient()
+        client.force_authenticate(user=self.staff)
+
+        response = client.post(
+            "/api/circulation/issue/",
+            {
+                "enrollment": self.enrollment.pk,
+                "book_copy": str(self.book_copy.pk),
+                "due_date": self.due_date.isoformat(),
+                "condition": "BROKEN"
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("condition", response.data)
+    
+    def test_api_issue_rejects_unavailable_copy(self):
+        self.book_copy.status = BookCopy.Status.DAMAGED
+        self.book_copy.save()
+
+        client = APIClient()
+        client.force_authenticate(user=self.staff)
+
+        response = client.post(
+            "/api/circulation/issue/",
+            {
+                "enrollment": self.enrollment.pk,
+                "book_copy": str(self.book_copy.pk),
+                "due_date": self.due_date.isoformat(),
+                "condition": "GOOD",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("detail", response.data)
+
+
+    def test_api_return_rejects_copy_not_borrowed(self):
+        client = APIClient()
+        client.force_authenticate(user=self.staff)
+
+        response = client.post(
+            "/api/circulation/return/",
+            {
+                "book_copy": str(self.book_copy.pk),
+                "condition": "GOOD",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("detail", response.data)
+        
+
+class TextbookLifecycleIntegrationTests(APITestCase):
+
+    def setUp(self):
+        # Create a staff account for authentication.
+        self.staff = User.objects.create_user(
+            username="integration_staff",
+            password="TestPassword123!",
+            is_staff=True,
+            is_active=True
+        )
+
+        # Create supporting academic records.
+        self.academic_year = AcademicYear.objects.create(
+            year=2027,
+            start_date=date(2027, 1, 1),
+            end_date=date(2027, 12, 31),
+            is_active=True
+        )
+
+        self.grade = Grade.objects.create(
+            name="Grade 10",
+            level=10
+        )
+
+        self.school_class = SchoolClass.objects.create(
+            name="10A",
+            grade=self.grade,
+            academic_year=self.academic_year
+        )
+
+        self.subject = Subject.objects.create(
+            name="Mathematics",
+            code="MTH"
+        )
+
+        # Authenticate through the real login endpoint.
+        login_response = self.client.post(
+            "/api/auth/login/",
+            {
+                "username": "integration_staff",
+                "password": "TestPassword123!"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            login_response.status_code,
+            status.HTTP_200_OK,
+            login_response.data
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Token {login_response.data['token']}"
+        )
+
+    def test_complete_textbook_lifecycle(self):
+
+        # 1. Register a student through the API.
+        student_response = self.client.post(
+            "/api/students/",
+            {
+                "first_name": "Integration",
+                "surname": "Student"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            student_response.status_code,
+            status.HTTP_201_CREATED,
+            student_response.data
+        )
+
+        student_id = student_response.data["id"]
+
+        self.assertTrue(
+            student_response.data["learner_reference"]
+        )
+
+        # 2. Enroll the student through the API.
+        enrollment_response = self.client.post(
+            "/api/enrollments/",
+            {
+                "student": student_id,
+                "academic_year": self.academic_year.id,
+                "school_class": self.school_class.id,
+                "status": "ACTIVE"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            enrollment_response.status_code,
+            status.HTTP_201_CREATED,
+            enrollment_response.data
+        )
+
+        enrollment_id = enrollment_response.data["id"]
+
+        # 3. Create a textbook through the API.
+        book_response = self.client.post(
+            "/api/catalog/books/",
+            {
+                "title": "Mathematics Grade 10",
+                "subject": self.subject.id,
+                "grade": self.grade.id
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            book_response.status_code,
+            status.HTTP_201_CREATED,
+            book_response.data
+        )
+
+        book_id = book_response.data["id"]
+
+        self.assertTrue(book_response.data["book_code"])
+
+        # 4. Create a physical copy through the API.
+        copy_response = self.client.post(
+            "/api/catalog/book-copies/",
+            {
+                "book": book_id
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            copy_response.status_code,
+            status.HTTP_201_CREATED,
+            copy_response.data
+        )
+
+        copy_id = copy_response.data["id"]
+
+        self.assertTrue(copy_response.data["copy_code"])
+        self.assertEqual(
+            copy_response.data["status"],
+            "AVAILABLE"
+        )
+
+        # 5. Issue the textbook through the API.
+        due_date = date.today() + timedelta(days=14)
+
+        issue_response = self.client.post(
+            "/api/circulation/issue/",
+            {
+                "enrollment": enrollment_id,
+                "book_copy": copy_id,
+                "due_date": due_date.isoformat(),
+                "condition": "GOOD"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            issue_response.status_code,
+            status.HTTP_201_CREATED,
+            issue_response.data
+        )
+
+        borrowing = Borrowing.objects.get(
+            book_copy_id=copy_id,
+            closed_at__isnull=True
+        )
+
+        self.assertEqual(borrowing.enrollment_id, enrollment_id)
+        self.assertEqual(borrowing.issued_by, self.staff)
+
+        # Verify the copy is now borrowed.
+        book_copy = BookCopy.objects.get(pk=copy_id)
+
+        self.assertEqual(
+            book_copy.status,
+            BookCopy.Status.BORROWED
+        )
+
+        self.assertTrue(
+            ConditionAssessment.objects.filter(
+                borrowing=borrowing,
+                stage=ConditionAssessment.Stage.ISSUE,
+                condition=ConditionAssessment.Condition.GOOD
+            ).exists()
+        )
+
+        # 6. Return the textbook through the API.
+        return_response = self.client.post(
+            "/api/circulation/return/",
+            {
+                "book_copy": copy_id,
+                "condition": "GOOD",
+                "notes": "Returned in good condition."
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            return_response.status_code,
+            status.HTTP_200_OK,
+            return_response.data
+        )
+
+        # 7. Verify the final database state.
+        borrowing.refresh_from_db()
+        book_copy.refresh_from_db()
+
+        self.assertIsNotNone(borrowing.closed_at)
+
+        self.assertEqual(
+            book_copy.status,
+            BookCopy.Status.AVAILABLE
+        )
+
+        self.assertTrue(
+            ReturnEvent.objects.filter(
+                borrowing=borrowing
+            ).exists()
+        )
+
+        self.assertTrue(
+            ConditionAssessment.objects.filter(
+                borrowing=borrowing,
+                stage=ConditionAssessment.Stage.RETURN,
+                condition=ConditionAssessment.Condition.GOOD
+            ).exists()
+        )
+
+        # Verify the audit trail.
+        self.assertEqual(
+            AuditLog.objects.filter(
+                action=AuditLog.Action.TEXTBOOK_ISSUED
+            ).count(),
+            1
+        )
+
+        self.assertEqual(
+            AuditLog.objects.filter(
+                action=AuditLog.Action.TEXTBOOK_RETURNED
+            ).count(),
+            1
+        )
+
+        # Verify there are no outstanding borrowings for this copy.
+        self.assertFalse(
+            Borrowing.objects.filter(
+                book_copy=book_copy,
+                closed_at__isnull=True
+            ).exists()
+        )

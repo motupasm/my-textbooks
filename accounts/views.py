@@ -5,6 +5,10 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import IsAuthenticated
 
+
+from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+
 from .serializers import LoginSerializer
 
 
@@ -13,6 +17,10 @@ class LoginView(APIView):
     authentication_classes = []
     permission_classes = []
 
+    @extend_schema(
+        request=LoginSerializer,
+        responses={200: OpenApiTypes.OBJECT}
+    )
     def post(self, request):
         serializer = LoginSerializer(
             data=request.data,
@@ -38,7 +46,10 @@ class LoginView(APIView):
 
 class ProtectedTestView(APIView):
     permission_classes = [IsAuthenticated]
-
+    
+    @extend_schema(
+        responses={200: OpenApiTypes.OBJECT}
+    )
     def get(self, request):
         return Response({
             "message": "You are authenticated.",
@@ -46,6 +57,11 @@ class ProtectedTestView(APIView):
         })
         
 class LogoutView(APIView):
+
+    @extend_schema(
+        request=None,
+        responses={200: OpenApiTypes.OBJECT}
+    )
     def post(self, request):
         request.user.auth_token.delete()
 

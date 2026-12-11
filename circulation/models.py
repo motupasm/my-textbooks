@@ -45,9 +45,9 @@ class Borrowing(models.Model):
     
     @property
     def is_overdue(self):
-        return{
+        return(
             self.closed_at is None and self.due_date < timezone.localdate()
-        }
+        )
         
 
 class ReturnEvent(models.Model):

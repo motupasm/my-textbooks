@@ -12,6 +12,8 @@ from catalog.models import Subject,BookCopy
 from catalog.services import create_book, create_book_copy
 from circulation.services import issue_textbook, return_textbook
 
+from circulation.models import ReturnEvent
+
 
 User = get_user_model()
 
@@ -234,4 +236,113 @@ class OverdueReportTests(TestCase):
         response = self.client.get("/api/reports/inventory/")
 
         self.assertEqual(response.status_code, 401)
+        
+
+    def test_circulation_summary_counts_issued_and_returned(self):
+        start_date = timezone.localdate() - timedelta(days=7)
+        end_date = timezone.localdate() + timedelta(days=7)
+
+        copy, borrowing = self.create_issued_copy(
+            timezone.localdate() + timedelta(days=14)
+        )
+
+        return_textbook(
+            book_copy=copy,
+            received_by=self.staff,
+            condition="GOOD"
+        )
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get(
+            "/api/reports/circulation-summary/",
+            {
+                "start_date": start_date,
+                "end_date": end_date,
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_issued"], 1)
+        self.assertEqual(response.data["total_returned"], 1)
+        self.assertEqual(
+            response.data["start_date"],
+            str(start_date)
+        )
+        self.assertEqual(
+            response.data["end_date"],
+            str(end_date)
+        )
+
+    def test_circulation_summary_excludes_records_outside_date_range(self):
+        copy, borrowing = self.create_issued_copy(
+            timezone.localdate() + timedelta(days=14)
+        )
+
+        return_textbook(
+            book_copy=copy,
+            received_by=self.staff,
+            condition="GOOD"
+        )
+
+        self.client.force_authenticate(user=self.staff)
+
+        yesterday = timezone.localdate() - timedelta(days=1)
+
+        response = self.client.get(
+            "/api/reports/circulation-summary/",
+            {
+                "start_date": yesterday,
+                "end_date": yesterday,
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_issued"], 0)
+        self.assertEqual(response.data["total_returned"], 0)
+        
+    
+    def test_overdue_report_filters_by_academic_year(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.create_issued_copy(yesterday)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get(
+            "/api/reports/overdue/",
+            {"academic_year": self.academic_year.id + 999}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+
+    def test_overdue_report_filters_by_school_class(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.create_issued_copy(yesterday)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get(
+            "/api/reports/overdue/",
+            {"school_class": self.school_class.id + 999}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+
+    def test_overdue_report_filters_by_grade(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.create_issued_copy(yesterday)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get(
+            "/api/reports/overdue/",
+            {"grade": self.grade.id + 999}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+
+
 

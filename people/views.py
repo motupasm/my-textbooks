@@ -10,6 +10,8 @@ from django.shortcuts import get_object_or_404
 from audit.models import AuditLog
 
 from django.db import transaction
+from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
 
 class StudentListCreateView(generics.ListCreateAPIView):
     queryset = Student.objects.all()
@@ -21,6 +23,11 @@ class StudentDetailView(generics.RetrieveUpdateAPIView):
     
 
 class StudentDeactivateView(APIView):
+    
+    @extend_schema(
+    request=None,
+    responses={200: OpenApiTypes.OBJECT},
+)
     @transaction.atomic
     def post(self, request , pk):
         student = get_object_or_404(
