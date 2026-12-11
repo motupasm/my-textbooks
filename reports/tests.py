@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 
 from people.models import Student
 from academics.models import AcademicYear, Grade, SchoolClass, Enrollment
-from catalog.models import Subject
+from catalog.models import Subject,BookCopy
 from catalog.services import create_book, create_book_copy
 from circulation.services import issue_textbook, return_textbook
 
@@ -190,4 +190,48 @@ class OverdueReportTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 0)
+    
+    def test_inventory_summary_returns_all_statuses(self):
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/inventory/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("total_copies", response.data)
+        self.assertIn("by_status", response.data)
+
+        returned_statuses = {
+            item["status"] for item in response.data["by_status"]
+        }
+
+        expected_statuses = {
+            status for status, label in BookCopy.Status.choices
+        }
+
+        self.assertEqual(returned_statuses, expected_statuses)
+
+
+    def test_inventory_summary_counts_copies_correctly(self):
+        create_book_copy(book=self.book)
+        create_book_copy(book=self.book)
+
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.get("/api/reports/inventory/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_copies"], 2)
+
+        available = next(
+            item for item in response.data["by_status"]
+            if item["status"] == "AVAILABLE"
+        )
+
+        self.assertEqual(available["total"], 2)
+
+
+    def test_unauthenticated_user_cannot_access_inventory_report(self):
+        response = self.client.get("/api/reports/inventory/")
+
+        self.assertEqual(response.status_code, 401)
 

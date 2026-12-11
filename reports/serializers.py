@@ -95,3 +95,26 @@ class OutstandingBorrowingSerializer(serializers.ModelSerializer):
     def get_learner_name(self, obj):
         student = obj.enrollment.student
         return f"{student.first_name} {student.surname}"
+
+
+class InventorySummarySerializer(serializers.Serializer):
+    total_copies = serializers.IntegerField()
+    by_status = serializers.ListField(
+        child=serializers.DictField()
+    )
+
+
+class CirculationSummarySerializer(serializers.Serializer):
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+    total_issued = serializers.IntegerField()
+    total_returned = serializers.IntegerField()
+
+class InventoryStatusSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    total = serializers.IntegerField()
+
+
+class InventorySummarySerializer(serializers.Serializer):
+    total_copies = serializers.IntegerField()
+    by_status = InventoryStatusSerializer(many=True)

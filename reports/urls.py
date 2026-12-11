@@ -2,7 +2,7 @@ from django.urls import path
 
 from reports.views import (
     OverdueBorrowingListView,
-    OutstandingBorrowingListView,
+    OutstandingBorrowingListView,InventorySummaryView
 )
 
 
@@ -17,4 +17,9 @@ urlpatterns = [
         OutstandingBorrowingListView.as_view(),
         name="outstanding-borrowings",
     ),
+    path(
+    "inventory/",
+    InventorySummaryView.as_view(),
+    name="inventory-summary",
+),
 ]
