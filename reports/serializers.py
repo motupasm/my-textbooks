@@ -96,19 +96,23 @@ class OutstandingBorrowingSerializer(serializers.ModelSerializer):
         student = obj.enrollment.student
         return f"{student.first_name} {student.surname}"
 
-
-class InventorySummarySerializer(serializers.Serializer):
-    total_copies = serializers.IntegerField()
-    by_status = serializers.ListField(
-        child=serializers.DictField()
-    )
-
-
 class CirculationSummarySerializer(serializers.Serializer):
     start_date = serializers.DateField()
     end_date = serializers.DateField()
     total_issued = serializers.IntegerField()
     total_returned = serializers.IntegerField()
+
+class CirculationSummaryQuerySerializer(serializers.Serializer):
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+
+    def validate(self, attrs):
+        if attrs["start_date"] > attrs["end_date"]:
+            raise serializers.ValidationError(
+                "Start date cannot be later than end date."
+            )
+
+        return attrs
 
 class InventoryStatusSerializer(serializers.Serializer):
     status = serializers.CharField()

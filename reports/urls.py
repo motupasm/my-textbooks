@@ -2,9 +2,10 @@ from django.urls import path
 
 from reports.views import (
     OverdueBorrowingListView,
-    OutstandingBorrowingListView,InventorySummaryView
+    OutstandingBorrowingListView,
+    InventorySummaryView,
+    CirculationSummaryView,
 )
-
 
 urlpatterns = [
     path(
@@ -18,8 +19,13 @@ urlpatterns = [
         name="outstanding-borrowings",
     ),
     path(
-    "inventory/",
-    InventorySummaryView.as_view(),
-    name="inventory-summary",
-),
+        "inventory/",
+        InventorySummaryView.as_view(),
+        name="inventory-summary",
+    ),
+    path(
+        "circulation-summary/",
+        CirculationSummaryView.as_view(),
+        name="circulation-summary",
+    ),
 ]

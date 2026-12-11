@@ -1,26 +1,21 @@
 from rest_framework.generics import ListAPIView
-from reports.serializers import OverdueBorrowingSerializer
-from reports.services import get_overdue_borrowings
-from rest_framework.generics import ListAPIView
+from rest_framework.views import APIView
+from rest_framework.response import Response
 
 from reports.serializers import (
     OverdueBorrowingSerializer,
     OutstandingBorrowingSerializer,
+    InventorySummarySerializer,
+    CirculationSummarySerializer,
+    CirculationSummaryQuerySerializer,
 )
 
 from reports.services import (
     get_overdue_borrowings,
     get_outstanding_borrowings,
+    get_inventory_summary,
+    get_circulation_summary,
 )
-
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from reports.serializers import InventorySummarySerializer
-from reports.services import get_inventory_summary
-from rest_framework.exceptions import ValidationError
-from reports.serializers import CirculationSummarySerializer
-from reports.services import get_circulation_summary
-from rest_framework import serializers
 
 
 class BorrowingReportFilterMixin:
@@ -71,24 +66,23 @@ class InventorySummaryView(APIView):
 class CirculationSummaryView(APIView):
 
     def get(self, request):
-        params = serializers.Serializer(data=request.query_params)
-        params.fields["start_date"] = serializers.DateField()
-        params.fields["end_date"] = serializers.DateField()
+        params = CirculationSummaryQuerySerializer(
+            data=request.query_params
+        )
 
-        if not params.is_valid():
-            raise ValidationError(params.errors)
+        params.is_valid(raise_exception=True)
 
         start_date = params.validated_data["start_date"]
         end_date = params.validated_data["end_date"]
 
-        if start_date > end_date:
-            raise ValidationError(
-                {"end_date": "End date cannot be before start date."}
-            )
+        data = get_circulation_summary(
+            start_date=start_date,
+            end_date=end_date,
+        )
 
-        data = get_circulation_summary(start_date, end_date)
-        result = CirculationSummarySerializer(data)
-        return Response(result.data)
+        serializer = CirculationSummarySerializer(data)
+
+        return Response(serializer.data)
 
 
 
