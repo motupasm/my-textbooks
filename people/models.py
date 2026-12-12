@@ -2,6 +2,7 @@ from django.db import models
 import secrets
 import string
 import uuid
+from django.contrib.auth.hashers import make_password, check_password
 
 
 def generate_learner_reference():
@@ -19,6 +20,15 @@ class Student(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    pin = models.CharField(max_length=128, blank=True)
+    failed_pin_attempts = models.PositiveSmallIntegerField(default=0)
+    pin_locked_until = models.DateTimeField(null=True, blank=True)
+    
+    def set_pin(self, raw_pin):
+        self.pin = make_password(raw_pin)
+
+    def verify_pin(self, raw_pin):
+        return check_password(raw_pin, self.pin)
     
     class Meta:
         ordering = ["first_name" , "surname"]
