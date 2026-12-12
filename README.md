@@ -272,6 +272,6 @@ coverage report
 
 ## Author
 
-**Survive Motupa**
+**Survive Motupa** 
 
 GitHub: [@motupams](https://github.com/motupams)
